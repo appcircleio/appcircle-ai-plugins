@@ -12,7 +12,7 @@
       "name": "appcircle",
       "source": "./appcircle",
       "description": "Appcircle skills covering mobile CI/CD, build, code signing, distribution, publishing, and testing, with MCP connectivity to the Appcircle platform.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "category": "Developer Tools",
       "keywords": [
         "appcircle",
