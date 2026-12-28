@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build insights</title>
+<style>
+  :root {
+    --page: #f9f9f9; --surface: #ffffff; --surface-2: #f2f3f6; --ink: #191919; --ink-2: #666666;
+    --hairline: rgba(11,11,11,0.10); --grid: #e7e7e7; --accent: #257de0; --bar: #5f6b7a;
+    --good: #006c10; --bad: #dc3c3d;
+    --p-highest: #dc3c3d; --p-high: #f18a59; --p-medium: #fbb315; --p-low: #666666;
+    --overlay: rgba(25,25,25,0.35); --ring: #f27a1a; --ring-track: #fde5d2; --cell-off: #eceef2; --q-mid: #f8b487;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --surface: #191919; --surface-2: #222326; --ink: #efefef; --ink-2: #9c9c9c;
+      --hairline: rgba(255,255,255,0.10); --grid: #303030; --accent: #338ced; --bar: #9aa4b1;
+      --good: #53c556; --bad: #f06b6b; --p-low: #9c9c9c; --overlay: rgba(0,0,0,0.55);
+      --ring: #f58a3a; --ring-track: #4a3322; --cell-off: #2a2b2f; --q-mid: #a8582a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px; }
+  .banner { font-size: 12px; color: var(--ink-2); border: 1px dashed var(--hairline); border-radius: 8px; padding: 8px 12px; margin-bottom: 16px; }
+  .banner.warn { border-color: var(--p-medium); color: var(--ink); }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .period { color: var(--ink-2); font-size: 13px; margin-bottom: 16px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--hairline); margin-bottom: 20px; }
+  .tab { background: none; border: 0; padding: 10px 14px; font: inherit; color: var(--ink-2); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+  .tab:disabled { cursor: default; opacity: .5; }
+  .placeholder { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 48px; text-align: center; color: var(--ink-2); }
+
+  .top { display: grid; gap: 12px; margin-bottom: 16px; }
+  .top.cols-4 { grid-template-columns: 220px repeat(4, minmax(0, 1fr)); }
+  .top.cols-3 { grid-template-columns: 220px repeat(3, minmax(0, 1fr)); }
+  .footnote { font-size: 12px; color: var(--ink-2); border-top: 1px solid var(--hairline); padding-top: 12px; margin-top: 8px; }
+  .footnote + .footnote { border-top: 0; padding-top: 0; margin-top: 4px; }
+  .card { background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 12px; display: flex; flex-direction: column; }
+  .card-body { padding: 12px 16px; flex: 1; }
+  .card-foot { border-top: 1px solid var(--hairline); padding: 8px 16px; font-size: 12px; color: var(--ink-2); }
+  .card-sub { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+  .card-title { font-size: 13px; margin-bottom: 2px; }
+  .card-value { font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
+  .card-value.na { font-size: 18px; font-weight: 500; color: var(--ink-2); }
+  .card-value .of { font-size: 15px; font-weight: 400; color: var(--ink-2); margin-left: 4px; }
+  .card-body .of { font-size: 13px; color: var(--ink-2); margin-left: 8px; }
+  .score-card { flex-direction: row; align-items: center; gap: 14px; padding: 10px 16px; }
+  .score-card .meta-title { font-weight: 600; font-size: 15px; }
+
+  .has-tip { position: relative; cursor: default; }
+  .has-tip:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tip { position: absolute; left: 0; top: calc(100% + 8px); z-index: 10; width: 300px; background: var(--ink); color: var(--surface);
+    border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.5; box-shadow: 0 6px 20px rgba(0,0,0,0.18);
+    opacity: 0; visibility: hidden; transform: translateY(-4px); transition: opacity .12s ease, transform .12s ease, visibility .12s; pointer-events: none; }
+  .tip b { display: block; margin-bottom: 4px; font-size: 13px; }
+  .has-tip:hover .tip, .has-tip:focus .tip { opacity: 1; visibility: visible; transform: none; }
+  .top > .has-tip:last-child .tip { left: auto; right: 0; }
+
+  .panel { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; margin-bottom: 16px; overflow: hidden; }
+  .panel-head { background: var(--surface-2); padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--hairline); }
+  .panel-head h2 { font-size: 15px; margin: 0; }
+  .panel-head p { margin: 2px 0 0; font-size: 12px; color: var(--ink-2); }
+  .panel-empty { padding: 16px 18px; color: var(--ink-2); font-size: 13px; }
+  .btn { background: var(--surface); border: 1px solid var(--hairline); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+  .btn:hover { background: var(--surface-2); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 11px 18px; border-bottom: 1px solid var(--hairline); }
+  th { font-weight: 500; font-size: 12px; color: var(--ink-2); }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { font-variant-numeric: tabular-nums; text-align: right; }
+  .prio { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+
+  .profiles { padding: 6px 18px 12px; }
+  .prow { display: grid; grid-template-columns: 240px 1fr 80px; align-items: center; gap: 16px; padding: 9px 0; }
+  .prow .name { font-weight: 500; }
+  .prow .sub { font-size: 12px; color: var(--ink-2); font-weight: 400; }
+  .track { height: 6px; background: var(--grid); border-radius: 4px; position: relative; }
+  .fill { position: absolute; inset: 0 auto 0 0; background: var(--bar); border-radius: 4px; }
+  .prow .val { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .prow .val span { color: var(--ink-2); font-weight: 400; }
+
+  .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 8px; padding: 2px; }
+  .seg button { background: none; border: 0; font: inherit; font-size: 13px; color: var(--ink-2); padding: 5px 14px; border-radius: 6px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+  .grid-wrap { padding: 12px 18px 16px; overflow-x: auto; }
+  .grid-toolbar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+  .matrix { border-collapse: separate; border-spacing: 6px; width: 100%; }
+  .matrix th, .matrix td { border: 0; padding: 0; }
+  .matrix thead th { text-align: center; font-weight: 400; font-size: 12px; color: var(--ink-2); padding-bottom: 4px; }
+  .matrix thead th .sc { display: block; color: var(--ink); font-weight: 600; font-size: 14px; margin-top: 2px; }
+  .matrix tbody th { text-align: left; font-weight: 400; white-space: nowrap; padding-right: 12px; font-size: 14px; }
+  .cell { height: 24px; border-radius: 5px; min-width: 90px; }
+  .cell.present { background: var(--ring); } .cell.missing { background: var(--ring-track); } .cell.not_set_up { background: var(--cell-off); }
+  .legend { display: flex; gap: 18px; font-size: 12px; color: var(--ink-2); margin-top: 10px; padding-left: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+  .queue { padding: 16px 18px; }
+  .queue h3 { font-size: 15px; margin: 0 0 12px; }
+  .squares { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 4px; }
+  .sq { aspect-ratio: 1; border-radius: 4px; max-height: 30px; }
+  .sq.no_builds { background: var(--cell-off); } .sq.none { background: var(--ring-track); }
+  .sq.low { background: var(--q-mid); } .sq.high { background: var(--ring); }
+  .sq-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin-top: 8px; }
+  .q-legend { display: flex; gap: 24px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; color: var(--ink-2); }
+  .q-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .q-legend b { color: var(--ink); font-size: 14px; }
+  .q-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .capacity { border-top: 1px solid var(--hairline); margin-top: 16px; padding-top: 14px; }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .list-row { padding: 12px 18px; border-top: 1px solid var(--hairline); }
+  .list-row:first-child { border-top: 0; }
+  .list-row .l1 { font-weight: 500; }
+  .list-row .l2 { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+  code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+
+  .overlay { position: fixed; inset: 0; background: var(--overlay); display: none; }
+  .overlay.open { display: block; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(620px, 100%); background: var(--surface); border-left: 1px solid var(--hairline);
+    transform: translateX(100%); transition: transform .2s ease; display: flex; flex-direction: column; }
+  .drawer.open { transform: none; }
+  .drawer-head { padding: 18px 22px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: start; }
+  .drawer-head h2 { margin: 0; font-size: 16px; }
+  .drawer-head p { margin: 2px 0 0; font-size: 12px; color: var(--ink-2); }
+  .x { background: none; border: 0; font-size: 20px; line-height: 1; color: var(--ink-2); cursor: pointer; padding: 4px; }
+  .drawer-body { overflow: auto; padding: 18px 22px; }
+  .group { border: 1px solid var(--hairline); border-radius: 12px; margin-bottom: 16px; overflow: hidden; }
+  .group-head { background: var(--surface-2); padding: 14px 16px; }
+  .group-head .t { font-weight: 600; font-size: 15px; }
+  .group-head .d { margin-top: 6px; font-size: 14px; }
+  .group-head .m { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+  .finding { padding: 14px 16px; border-top: 1px solid var(--hairline); }
+  .finding .f1 { font-size: 14px; }
+  .finding .f2 { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+  .more { padding: 10px 16px; font-size: 12px; color: var(--ink-2); border-top: 1px solid var(--hairline); }
+
+  .dims { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .dim { cursor: pointer; text-align: left; font: inherit; color: inherit; padding: 0; }
+  .dim:hover { border-color: var(--ink-2); }
+  .dim .card-value { font-size: 24px; }
+  .dim .kf { font-size: 13px; color: var(--ink-2); margin-top: 6px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--hairline); color: var(--ink-2); margin-left: 6px; vertical-align: middle; font-weight: 400; }
+  .error-panel { background: var(--surface); border: 1px solid var(--hairline); border-left: 3px solid var(--bad); border-radius: 12px; padding: 20px 24px; }
+  .error-panel h2 { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
+  .error-panel p { margin: 0; color: var(--ink-2); }
+  @media (max-width: 900px) {
+    .top.cols-4, .top.cols-3, .dims { grid-template-columns: 1fr 1fr; }
+    .score-card { grid-column: 1 / -1; }
+    .prow { grid-template-columns: 1fr 1fr 64px; }
+    .two-col { grid-template-columns: 1fr; }
+  }
+
+  /* Overview */
+  .ov-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 14px; margin-bottom: 16px; overflow: hidden; }
+  .ov-head { background: var(--surface-2); padding: 18px 22px; border-bottom: 1px solid var(--hairline); }
+  .ov-head h2 { margin: 0; font-size: 17px; }
+  .ov-head p { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; }
+  .ov-body { padding: 22px; }
+  .ov-score-row { display: grid; grid-template-columns: 260px 1fr; align-items: start; gap: 24px; margin-bottom: 28px; }
+  .ov-score { font-size: 34px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
+  .ov-score span { font-size: 16px; font-weight: 400; color: var(--ink-2); margin-left: 4px; }
+  .ov-score.na { font-size: 15px; font-weight: 400; color: var(--ink-2); line-height: 1.4; }
+  .levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; padding-top: 4px; }
+  .level { position: relative; }
+  .level .track { height: 6px; border-radius: 3px; }
+  .level .name { text-align: center; color: var(--ink-2); font-size: 13px; margin-top: 14px; }
+  .level.on .name { color: var(--ink); font-weight: 600; }
+  .level .marker { position: absolute; top: -6px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%;
+    border: 3px solid var(--lvl-4); background: var(--surface); }
+  :root { --lvl-1: #fde9d8; --lvl-2: #f8c79f; --lvl-3: #f2a160; --lvl-4: #e8782a; }
+  @media (prefers-color-scheme: dark) { :root { --lvl-1: #f7e3d2; --lvl-2: #f2c29c; --lvl-3: #ec9a5a; --lvl-4: #e87a2c; } }
+  .ov-table th, .ov-table td { padding: 12px 0; border-bottom: 1px solid var(--hairline); text-align: left; vertical-align: middle; }
+  .ov-table tbody tr:last-child td { border-bottom: 0; }
+  .ov-table th { font-size: 13px; padding-top: 0; }
+  .ov-table .dim-name { font-weight: 600; font-size: 15px; }
+  .ov-table .scorebar { display: flex; align-items: center; gap: 60px; }
+  .ov-table .scorebar .bar { width: 240px; height: 6px; border-radius: 3px; background: var(--cell-off); overflow: hidden; flex: none; }
+  .ov-table .scorebar .bar i { display: block; height: 100%; background: var(--bar); border-radius: 3px; }
+  .ov-table .scorebar b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .ov-table .na { color: var(--ink-2); }
+  .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .sg-table th, .sg-table td { padding: 14px 22px; border-bottom: 1px solid var(--hairline); text-align: left; vertical-align: top; }
+  .sg-table thead th { background: var(--surface-2); font-size: 13px; }
+  .sg-table tbody tr:last-child td { border-bottom: 0; }
+  .sg-table .t { font-weight: 500; font-size: 15px; }
+  .sg-table .d { color: var(--ink-2); font-size: 13px; margin-top: 4px; }
+  .sg-table td.act, .sg-table th.act { text-align: right; }
+  .hint { position: relative; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .hint:hover::after, .hint:focus::after { content: attr(data-tip); position: absolute; right: 0; top: calc(100% + 6px); z-index: 5;
+    width: max-content; max-width: 240px; padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 1.4;
+    background: var(--ink); color: var(--surface); text-decoration: none; white-space: normal; }
+  .more-btn { background: none; border: 0; color: var(--ink); font-size: 18px; letter-spacing: 2px; cursor: pointer; padding: 0 4px; line-height: 1; }
+  .menu { position: fixed; z-index: 20; min-width: 150px; padding: 4px; background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .12); }
+  .menu[hidden] { display: none; }
+  .menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 8px 10px; font: inherit; font-size: 14px;
+    color: var(--ink); border-radius: 6px; cursor: pointer; }
+  .menu button:hover, .menu button:focus { background: var(--surface-2); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="banners"></div>
+  <h1>Build insights</h1>
+  <div class="period" id="period"></div>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div id="tab-content"></div>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="drawer-title">
+  <div class="drawer-head">
+    <div><h2 id="drawer-title"></h2><p id="drawer-sub"></p></div>
+    <button class="x" id="close" aria-label="Close">&times;</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+
+<script id="payload" type="application/json">__PAYLOAD__</script>
+<script>
+/* The get_build_insights response under each tab it covers: { overview: response, stability: response, ... }. */
+const RUNS = JSON.parse(document.getElementById("payload").textContent);
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtDate = iso => new Date(iso.slice(0, 10) + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const fmtLongDate = iso => new Date(iso.slice(0, 10) + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const fmtDateTime = iso => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) + " UTC";
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const num = v => (v === null || v === undefined) ? "–" : (Math.round(v * 10) / 10).toString();
+const profileName = f => f.profile === null || f.profile === undefined ? "(no profile)" : f.profile;
+const withOrg = f => f.organization_name ? `${profileName(f)} · ${f.organization_name}` : profileName(f);
+// Up to two values, then "+N"; empty when there are none.
+const few = values => {
+  const v = (values || []).filter(x => x != null);
+  return v.length > 2 ? `${v.slice(0, 2).join(", ")} +${v.length - 2}` : v.join(", ");
+};
+// Line 1 of a finding: profile, then each known location part.
+const where = (f, parts) => [withOrg(f), ...parts.filter(Boolean)].join(" · ");
+const wf = name => name ? `${name} workflow` : "";
+const cfg = names => { const t = few(Array.isArray(names) ? names : [names]); return t ? `${t} config` : ""; };
+const step = name => name ? ` · fails at ${name}` : "";
+const FLOW_LABEL = { push: "Push", pr: "PR", scheduled: "Scheduled" };
+const PLAN_LABEL = { standard: "Standard", velocity: "Velocity", ultra: "Ultra", unknown: "Unknown" };
+const PRIORITY = {
+  highest: { label: "Highest", color: "var(--p-highest)" }, high: { label: "High", color: "var(--p-high)" },
+  medium: { label: "Medium", color: "var(--p-medium)" }, low: { label: "Low", color: "var(--p-low)" }
+};
+
+const FACTOR_LABEL = {
+  success_rate: "Success rate", mttr: "MTTR", flaky: "Flaky builds", warnings: "Builds with warnings",
+  workflow_completeness: "Workflow completeness", best_practices: "Best practices", automated_builds: "Automated builds",
+  p95_vs_p50: "P95 vs P50 duration",
+  p50_trend: "P50 duration trend", queue_wait: "Queue wait",
+  signing_identities: "Signing identities", secrets_management: "Secrets management", security_steps: "Security steps"
+};
+const CATEGORY_LABEL = {
+  static_source_scan: "Static source scan", sca: "SCA", binary_scan: "Binary scan", dynamic_scan: "Dynamic scan",
+  runtime_protection: "Runtime protection"
+};
+const STEP_CATEGORY_LABEL = {
+  git_clone: "Git clone", build: "Build", code_quality: "Code quality", test: "Test", sign: "Sign",
+  device_testing: "Device testing", distribution: "Distribution", security: "Security", versioning: "Versioning", cache: "Cache"
+};
+const stepCategory = c => STEP_CATEGORY_LABEL[c] || c;
+const KIND_LABEL = { certificate: "Certificate", provisioning_profile: "Provisioning profile", keystore: "Keystore", unknown: "Identity" };
+const OWNER_LABEL = { own: "own organization", root: "root organization", sub_org: "sub-organization" };
+const DIMENSION_LABEL = { stability: "Stability", maturity: "Maturity", duration: "Duration", security: "Security" };
+const REASON_LABEL = {
+  insufficient_data: "not enough data", no_recovered_streaks: "no failure has recovered yet", no_successful_builds: "no successful builds",
+  "field_missing:hasWarning": "warning data missing", "field_missing:triggerCategory": "trigger data missing",
+  no_evaluated_workflows: "no Push, PR or Scheduled builds", no_applicable_profiles: "no profile it applies to",
+  too_few_active_profiles: "needs at least 4 active profiles", setup_unavailable: "setup couldn't be read",
+  org_unknown: "organization unknown", profiles_unavailable: "profile list couldn't be read",
+  no_evaluated_combinations: "no workflow has 5 successful builds on one branch and configuration",
+  no_comparable_combinations: "no workflow has 5 builds in both periods",
+  previous_period_unavailable: "previous period couldn't be read", queue_unavailable: "queue data couldn't be read",
+  no_finished_builds: "no finished builds", not_main_org: "sub-organization token", disabled: "disabled",
+  no_completed_builds: "no completed builds in the period", no_scorable_factors: "no factor could be scored",
+  identities_unavailable: "signing identities couldn't be read", variables_unavailable: "variable groups couldn't be read", signing_report_unavailable: "signing report couldn't be read",
+  no_identities: "no signing identities", no_evaluated_profiles: "no profile with a readable setup",
+  variable_groups_unavailable: "variable groups couldn't be read", sub_org_token: "sub-organization token",
+  sub_orgs_excluded: "sub-organizations not included", organization_unknown: "organization unknown",
+  insufficient_dimensions: "the tabs computed carry under half of the weight", computation_failed: "calculation failed",
+  no_profiles: "no build profiles found"
+};
+const reasonText = r => REASON_LABEL[r] || r;
+
+const DEFINITIONS = {
+  stability: "Weighted average of the available factor scores: Success rate ×3, MTTR ×3, Flaky builds ×2, Builds with warnings ×1. A factor without enough data is left out and its weight goes to the others.",
+  success_rate: "Successful ÷ completed builds (success, failed, timeout). 95% or more scores 100, 50% or less scores 0.",
+  mttr: "Average time from the first failed build to the next successful one on the same profile and branch, over failure streaks that recovered. 1 h or less scores 100, 24 h or more scores 0.",
+  flaky: "Share of commit groups (same profile, branch, workflow, configuration and commit) that both passed and failed. 0% scores 100, 10% or more scores 0. Needs at least 5 commit groups.",
+  warnings: "Share of successful builds with warnings. 0% scores 100, 50% or more scores 0. Needs at least 5 successful builds.",
+  maturity: "Workflow completeness ×3, Best practices ×3, Automated builds ×2. Setup-based parts read the current setup.",
+  workflow_completeness: "How many Should and Good-to-have step categories the workflows used by Push, PR and Scheduled builds contain, weighted by builds. 80% or more scores 100.",
+  best_practices: "Weighted share of profiles passing each best-practice check.",
+  automated_builds: "Share of finished builds not started by hand. 90% or more scores 100, 30% or less scores 0.",
+  duration: "P95 vs P50 ×2, P50 trend ×2, Queue wait ×1. The P50 card is shown for context and isn't scored.",
+  p95_vs_p50: "Build-weighted share of profile · branch · workflow · configuration combinations (5+ successful or timed-out builds) whose P95 stays within 3× the P50.",
+  p50_duration: "Median build time of successful and timed-out builds. Not scored.",
+  p50_trend: "Build-weighted share of combinations whose P50 didn't rise by more than 20% and 1 minute, compared with the previous period and, within this period, the last 7 days with the rest (5+ builds on each side).",
+  queue_wait: "Share of finished builds that waited more than 3 minutes in the queue. 0% scores 100, 25% or more scores 0.",
+  security: "Signing identities ×3, Secrets management ×3, Security steps ×2. Everything reads the current setup; identity use comes from the signing report.",
+  signing_identities: "Average identity score: expired and used 0, expiring within 30 days and used 50, any advisory finding (unused, shared to all but used by one, uploaded in a sub-organization) 90, otherwise 100.",
+  secrets_management: "Average profile score: 0 when a used workflow input or selected variable group holds a plain secret, 90 when no variable group is selected, otherwise 100.",
+  security_steps: "Average profile score: weighted scan categories in the used workflows (static source 3, SCA 3, binary 3, dynamic 2). Runtime protection is shown but not scored.",
+  ci_health: "Weighted average of the tab scores: Stability 30, Maturity 30, Duration 15, Security 25. Shown when the computed tabs carry at least half of the weight."
+};
+
+const ISSUE_TYPES = {
+  workflow_never_passes: {
+    one: "workflow never passes", many: "workflows never pass", desc: "No passing run in the period",
+    lines: f => [where(f, [wf(f.workflow), few(f.branches), cfg(f.configurations)]), `${f.passed} of ${f.runs} runs passed${step(f.top_failing_step)}`]
+  },
+  branch_failing_over_24h: {
+    one: "branch failing over 24 hours", many: "branches failing over 24 hours", desc: "Still failing after more than 24 hours",
+    lines: f => [where(f, [f.branch, wf(f.last_failed_workflow), cfg(f.last_failed_configuration)]), `Failing for ${num(f.hours_failing)} h · ${plural(f.failed_runs, "failed run", "failed runs")}${f.last_failed_step ? ` · last failed at ${f.last_failed_step}` : ""}${(f.first_build_in_period ?? f.started_before_period) ? " · may be older than the period" : ""}`]
+  },
+  low_success_rate: {
+    one: "profile with a low success rate", many: "profiles with a low success rate", desc: "Fewer than 70% of builds pass",
+    lines: f => {
+      const w = (f.workflows || [])[0] || {};
+      const more = (f.workflows || []).length - 1;
+      return [where(f, [wf(w.workflow), w.top_failing_branch, more > 0 ? `+${plural(more, "workflow", "workflows")}` : ""]),
+        `${num(f.value_pct)}% success · ${f.successful_builds} of ${f.completed_builds} builds${step(w.top_failing_step)}`];
+    }
+  },
+  flaky_builds: {
+    one: "workflow with flaky builds", many: "workflows with flaky builds", desc: "Same commit passed and failed",
+    lines: f => [where(f, [wf(f.workflow), few(f.branches), cfg(f.configurations)]), `${f.flaky_commits} of ${f.evaluated_commits} commits passed and failed (${num(f.flaky_rate_pct)}%)${step(f.top_failing_step)}`]
+  },
+  slow_recovery: {
+    one: "profile with slow recovery", many: "profiles with slow recovery", desc: "Slow to pass again after failing",
+    lines: f => {
+      const b = (f.branches || [])[0];
+      if (!b) return [withOrg(f), `${num(f.avg_recovery_hours)} h to pass again on average · ${plural(f.closed_streaks, "failure streak", "failure streaks")}`];
+      const more = f.branches.length - 1;
+      return [where(f, [b.branch, wf(b.workflow), more > 0 ? `+${plural(more, "branch", "branches")}` : ""]),
+        `${num(b.avg_recovery_hours)} h to pass again on average (longest ${num(b.longest_hours)} h) · ${plural(b.closed_streaks, "failure streak", "failure streaks")}${step(b.top_failing_step)}`];
+    }
+  },
+  warnings: {
+    one: "profile with warnings", many: "profiles with warnings", desc: "Successful builds with warnings",
+    lines: f => [where(f, [few((f.workflows || []).map(w => w.workflow)) && `${few(f.workflows.map(w => w.workflow))} ${f.workflows.length === 1 ? "workflow" : "workflows"}`]), `${plural(f.warned_builds, "build", "builds")} with warnings (${num(f.warned_pct)}% of successful builds)`]
+  },
+  workflow_missing_must_steps: {
+    one: "workflow missing a must step", many: "workflows missing must steps", desc: "Git clone or Build missing",
+    lines: f => [where(f, [f.workflow, FLOW_LABEL[f.flow] || f.flow]), `Missing: ${(f.missing_must || []).map(stepCategory).join(", ")}`]
+  },
+  workflow_missing_steps: {
+    one: "workflow missing steps", many: "workflows missing steps", desc: "Expected step categories not in the workflow",
+    lines: f => [where(f, [f.workflow, FLOW_LABEL[f.flow] || f.flow]), `Missing: ${(f.missing || []).map(m => stepCategory(m.category)).join(", ")} · workflow score ${f.workflow_score}`]
+  },
+  profiles_without_pr_builds: {
+    one: "profile without PR builds", many: "profiles without PR builds", desc: "No PR builds and no PR trigger",
+    lines: f => [withOrg(f), `${plural(f.pr_builds, "PR build", "PR builds")} in ${plural(f.builds, "build", "builds")}${f.pr_trigger_set === false ? " · no PR trigger set" : f.pr_trigger_set === null ? " · PR trigger unknown" : ""}`]
+  },
+  profiles_without_scheduled_builds: {
+    one: "profile without scheduled builds", many: "profiles without scheduled builds", desc: "No scheduled builds in the period",
+    lines: f => [withOrg(f), `${plural(f.scheduled_builds, "scheduled build", "scheduled builds")} in ${plural(f.builds, "build", "builds")}`]
+  },
+  builds_in_root_org: {
+    one: "profile building in the root organization", many: "profiles building in the root organization", desc: "Builds run in the main organization instead of a sub-organization",
+    lines: f => [withOrg(f), `${plural(f.builds, "build", "builds")} in the root organization`]
+  },
+  scripts_not_from_git: {
+    one: "workflow runs scripts not stored in Git", many: "workflows run scripts not stored in Git", desc: "Custom Script steps kept in the workflow",
+    lines: f => [`${withOrg(f)} · ${f.workflow}`, `${plural(f.inline_script_steps, "inline script step", "inline script steps")}${f.step_names && f.step_names.length ? `: ${f.step_names.join(", ")}` : ""}`]
+  },
+  versioning_not_automated: {
+    one: "workflow doesn't automate versioning", many: "workflows don't automate versioning", desc: "No version increment step or number toggles off",
+    lines: f => [`${withOrg(f)} · ${f.workflow} · ${f.configuration}`, `${f.versioning_step ? "Increment step present" : "No increment step"} · build number ${f.build_number_automated ? "automated" : "manual"} · version ${f.version_number_automated ? "automated" : "manual"}`]
+  },
+  build_cache_not_used: {
+    one: "workflow without build cache", many: "workflows without build cache", desc: "Cache pull and push steps missing",
+    lines: f => [`${withOrg(f)} · ${f.workflow}`, `Cache pull ${f.cache_pull ? "on" : "off"} · cache push ${f.cache_push ? "on" : "off"} · ${plural(f.builds, "build", "builds")}`]
+  },
+  build_priorities_not_set: {
+    one: "organization without build priorities", many: "organizations without build priorities", desc: "Every configuration uses the default priority",
+    lines: f => [f.organization_name || "Organization", `${f.non_default} of ${plural(f.configurations_checked, "configuration", "configurations")} set (${plural(f.profiles_checked, "profile", "profiles")})`]
+  },
+  auto_cancel_disabled: {
+    one: "configuration without auto cancel", many: "configurations without auto cancel", desc: "Redundant builds aren't canceled",
+    lines: f => [`${withOrg(f)} · ${f.configuration}`, plural(f.builds, "build", "builds")]
+  },
+  build_status_disabled: {
+    one: "configuration not sending build status", many: "configurations not sending build status", desc: "Build status badge off",
+    lines: f => [`${withOrg(f)} · ${f.configuration}`, plural(f.builds, "build", "builds")]
+  },
+  workflows_mostly_manual: {
+    one: "workflow started mostly by hand", many: "workflows started mostly by hand", desc: "More than half of the builds started by hand",
+    lines: f => [`${withOrg(f)} · ${f.workflow}`, `${f.manual_builds} of ${f.builds} builds started by hand (${num(f.manual_pct)}%)`]
+  },
+  profiles_without_automated_triggers: {
+    one: "profile without automated triggers", many: "profiles without automated triggers", desc: "Every build started by hand",
+    lines: f => [withOrg(f), `${plural(f.builds, "build", "builds")}, all started by hand`]
+  },
+  unpredictable_build_times: {
+    one: "workflow with unpredictable build times", many: "workflows with unpredictable build times", desc: "Slow builds (P95) take over 3× a typical build (P50)",
+    lines: f => [`${withOrg(f)} · ${f.workflow}`, (f.combinations || []).map(c => `${c.branch} · ${c.configuration}: P95 ${num(c.p95_minutes)}m vs P50 ${num(c.p50_minutes)}m (${num(c.ratio)}×)`).join(" · ")]
+  },
+  workflow_getting_slower: {
+    one: "workflow getting slower", many: "workflows getting slower", desc: "P50 up more than 20% and 1 minute",
+    lines: f => [`${withOrg(f)} · ${f.workflow}`, (f.combinations || []).map(c => `${c.branch} · ${c.configuration}: ${num(c.before_p50_minutes)}m → ${num(c.after_p50_minutes)}m (+${num(c.increase_pct)}%) ${c.compared_with === "earlier_in_period" ? "in the last 7 days" : "vs the previous period"}`).join(" · ")]
+  },
+  expired_signing_identities: {
+    one: "expired signing identity in use", many: "expired signing identities in use", desc: "Expired and still used to sign builds in the period",
+    lines: f => [`${f.name} · ${KIND_LABEL[f.kind] || f.kind} · ${OWNER_LABEL[f.owner] || f.owner}`,
+      `Expired ${fmtLongDate(f.expire_date)} (${plural(f.days_since_expiry, "day", "days")} ago) · ${plural(f.signings, "signing", "signings")}${identityProfiles(f)}`]
+  },
+  expiring_signing_identities: {
+    one: "signing identity expiring soon", many: "signing identities expiring soon", desc: "Used in the period, expires within 30 days, auto-renew off",
+    lines: f => [`${f.name} · ${KIND_LABEL[f.kind] || f.kind} · ${OWNER_LABEL[f.owner] || f.owner}`,
+      `Expires ${fmtLongDate(f.expire_date)} (${plural(f.days_left, "day", "days")} left) · ${plural(f.signings, "signing", "signings")}${identityProfiles(f)}`]
+  },
+  unused_signing_identities: {
+    one: "unused signing identity", many: "unused signing identities", desc: "Not used in 90 days, or expired and not used",
+    lines: f => [`${f.name} · ${KIND_LABEL[f.kind] || f.kind}${f.shared ? " · shared" : ""}`,
+      `${f.reason === "expired" ? `Expired ${fmtLongDate(f.expire_date)} (${f.days_since_expiry} days ago)` : `Not used in 90 days${f.expire_date ? ` · expires ${fmtLongDate(f.expire_date)}` : ""}`}${f.last_signed ? ` · last signed ${fmtLongDate(f.last_signed)}` : ""}`]
+  },
+  identity_shared_to_all_used_by_one: {
+    one: "identity shared with every sub-organization but used by one", many: "identities shared with every sub-organization but used by one", desc: "Share it only with the organization that uses it",
+    lines: f => [`${f.name} · ${KIND_LABEL[f.kind] || f.kind}`, `Only ${f.organization_name || "one organization"} signed with it · ${plural(f.window_signings, "signing", "signings")} in 90 days`]
+  },
+  identities_uploaded_to_sub_org: {
+    one: "identity uploaded to a sub-organization", many: "identities uploaded to sub-organizations", desc: "Keep signing identities in the root organization and share them",
+    lines: f => [`${f.name} · ${KIND_LABEL[f.kind] || f.kind}${f.organization_name ? " · " + f.organization_name : ""}`, `${plural(f.signings, "signing", "signings")} in the period${f.last_signed ? ` · last ${fmtLongDate(f.last_signed)}` : ""}`]
+  },
+  app_store_certificate_in_pr_builds: {
+    one: "PR configuration signs with an App Store profile", many: "PR configurations sign with an App Store profile", desc: "PR builds don't need distribution signing (not scored)",
+    lines: f => [`${withOrg(f)} · ${f.configuration}`, `${(f.identities || []).join(", ")} · ${plural(f.pr_builds, "PR build", "PR builds")}`]
+  },
+  secrets_in_plain_variables: {
+    one: "variable group with a plain-text secret", many: "variable groups with plain-text secrets", desc: "A variable that looks like a secret isn't marked secret",
+    lines: f => [`${f.group} · ${OWNER_LABEL[f.owner] || f.owner}`,
+      `${(f.flagged_keys || []).join(", ")}${f.flagged_total > (f.flagged_keys || []).length ? ` and ${f.flagged_total - f.flagged_keys.length} more` : ""} · ${f.profiles_total ? `selected by ${f.profiles.map(x => x.profile).join(", ")}` : "not selected by any active profile"}`]
+  },
+  secrets_in_step_inputs: {
+    one: "workflow with a secret typed into a step", many: "workflows with secrets typed into steps", desc: "Move the value into a secret variable",
+    lines: f => [`${withOrg(f)} · ${f.workflow}`, (f.steps || []).map(st => `${st.step}: ${st.inputs.join(", ")}`).join(" · ")]
+  },
+  profiles_without_variable_groups: {
+    one: "profile without a variable group", many: "profiles without variable groups", desc: "Its configurations select no variable group",
+    lines: f => [withOrg(f), `${(f.configurations || []).join(", ")} · ${plural(f.builds, "build", "builds")}`]
+  },
+  profiles_missing_security_steps: {
+    one: "profile missing security scans", many: "profiles missing security scans", desc: "Scan categories missing from the used workflows",
+    lines: f => [withOrg(f), `Missing: ${(f.missing || []).map(c => CATEGORY_LABEL[c] || c).join(", ")} · profile score ${f.profile_score} · ${plural(f.builds, "build", "builds")}`]
+  },
+  profiles_without_runtime_protection: {
+    one: "profile without runtime protection", many: "profiles without runtime protection", desc: "No app shielding step (not scored)",
+    lines: f => [withOrg(f), `${(f.workflows || []).join(", ")} · ${plural(f.builds, "build", "builds")}`]
+  },
+  builds_waited_over_3_min: {
+    one: "builds waited over 3 min", many: "builds waited over 3 min",
+    title: issue => `${num(issue.findings[0].waited_pct)}% of builds waited over 3 min`, desc: "Busiest times first",
+    lines: f => [`${f.waited_builds} of ${f.builds} builds · ${num(f.avg_wait_minutes)} min average wait`,
+      (f.busiest_times || []).map(t => `${t.weekday[0].toUpperCase()}${t.weekday.slice(1)} ${String(t.hour_utc).padStart(2, "0")}:00 UTC: ${t.waited_builds} waited`).join(" · ")]
+  }
+};
+
+function identityProfiles(f) {
+  if (!f.profiles || !f.profiles.length) return "";
+  const more = f.profiles_total > f.profiles.length ? ` and ${f.profiles_total - f.profiles.length} more` : "";
+  return ` · ${f.profiles.map(p => p.profile).join(", ")}${more}`;
+}
+
+function issueTitle(issue) {
+  const t = ISSUE_TYPES[issue.type];
+  if (!t) return issue.type;
+  if (t.title && issue.findings && issue.findings.length) return t.title(issue);
+  return t.title ? t.many : plural(issue.findings_total, t.one, t.many);
+}
+
+function tip(title, text) { return `<div class="tip" role="tooltip"><b>${esc(title)}</b>${esc(text)}</div>`; }
+
+function ring(label, score) {
+  const r = 26, c = 2 * Math.PI * r, len = c * score / 100;
+  return `<svg width="68" height="68" viewBox="0 0 68 68" role="img" aria-label="${label} score ${score} out of 100">
+    <circle cx="34" cy="34" r="${r}" fill="none" stroke="var(--ring-track)" stroke-width="7"/>
+    <circle cx="34" cy="34" r="${r}" fill="none" stroke="var(--ring)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${len} ${c}" transform="rotate(-90 34 34)"/>
+    <text x="34" y="39" text-anchor="middle" font-size="16" font-weight="600" fill="var(--ink)">${score}</text></svg>`;
+}
+
+function scoreCard(label, score, definition) {
+  return `<div class="card score-card has-tip" tabindex="0">${tip(label, definition)}${ring(label, score)}
+    <div><div class="meta-title">${label}</div></div></div>`;
+}
+
+function omittedReason(meta, dimension, factor) {
+  const o = (meta.omitted_factors || []).find(x => x.factor === `${dimension}.${factor}`);
+  return o ? reasonText(o.reason) : "not available";
+}
+
+function factorCard({ title, factor, value, foot, definition, meta, dimension, key }) {
+  if (!factor) {
+    return `<div class="card has-tip" tabindex="0">${tip(title, definition)}
+      <div class="card-body"><div class="card-title">${title}</div><div class="card-value na">Not scored</div></div>
+      <div class="card-foot">${esc(omittedReason(meta, dimension, key))}</div></div>`;
+  }
+  return `<div class="card has-tip" tabindex="0">${tip(title, definition)}
+    <div class="card-body"><div class="card-title">${title}</div><div><span class="card-value">${value}</span></div></div>
+    <div class="card-foot">${foot}</div></div>`;
+}
+
+function issuesPanel(dimension, issues) {
+  if (!issues.length) {
+    return `<section class="panel"><div class="panel-head"><div><h2>No issues</h2><p>Nothing found lowering the ${dimension} score</p></div></div></section>`;
+  }
+  const rows = issues.map(issue => {
+    const p = PRIORITY[issue.priority];
+    return `<tr><td>${esc(issueTitle(issue))}</td><td>${FACTOR_LABEL[issue.factor] || issue.factor}</td>
+      <td><span class="prio"><span class="dot" style="background:${p.color}"></span>${p.label}</span></td>
+      <td class="num">${issue.affected_builds}</td></tr>`;
+  }).join("");
+  return `<section class="panel">
+    <div class="panel-head"><div><h2>${plural(issues.length, "issue", "issues")}</h2><p>Everything lowering the ${dimension} score, highest priority first</p></div>
+      <button class="btn" data-drawer="${dimension.toLowerCase()}">View all</button></div>
+    <table><thead><tr><th>Issue</th><th>Factor</th><th>Priority</th><th class="num">Builds</th></tr></thead><tbody>${rows}</tbody></table>
+  </section>`;
+}
+
+function lowestPanel(dimension, lp, meta, factorFormat, buildsKey) {
+  const key = dimension.toLowerCase();
+  if (!lp) {
+    const s = (meta.skipped_checks || []).find(x => x.check === `${key}.lowest_scoring_profiles`);
+    return `<section class="panel"><div class="panel-head"><div><h2>Lowest-scoring profiles</h2><p>Not shown: ${esc(s ? reasonText(s.reason) : "not available")}</p></div></div></section>`;
+  }
+  const rows = lp.profiles.map(p => {
+    const tipText = factorFormat(p.factors);
+    return `<div class="prow" title="${esc(tipText)}">
+      <div class="name">${esc(profileName(p))}<div class="sub">${esc(p.organization_name || "")} · ${plural(p[buildsKey], "build", "builds")}</div></div>
+      <div class="track"><div class="fill" style="width:${p.score}%"></div></div>
+      <div class="val">${p.score} <span>/ 100</span></div></div>`;
+  }).join("");
+  return `<section class="panel"><div class="panel-head"><div><h2>Lowest-scoring profiles</h2>
+    <p>The ${lp.profiles.length} lowest of ${plural(lp.evaluated_profiles, "active profile", "active profiles")}; hover for factor values</p></div></div>
+    <div class="profiles">${rows || `<div class="panel-empty">No profile could be scored</div>`}</div></section>`;
+}
+
+function renderStability(run) {
+  const s = run.data.sections.stability, meta = run.meta;
+  if (!s) return placeholder("stability", meta);
+  const f = s.factors;
+  const fmt = fx => `Success ${num(fx.success_rate_pct)}% · MTTR ${num(fx.mttr_hours)} h · Flaky ${num(fx.flaky_pct)}% · Warned ${num(fx.warned_pct)}%`;
+  return `<div class="top cols-4">
+    ${scoreCard("Stability", s.score, DEFINITIONS.stability)}
+    ${factorCard({ title: "Success rate", factor: f.success_rate, key: "success_rate", dimension: "stability", meta,
+      value: f.success_rate && `${num(f.success_rate.value_pct)}%`,
+      foot: f.success_rate && `Across ${plural(f.success_rate.base.completed_builds, "completed build", "completed builds")}`, definition: DEFINITIONS.success_rate })}
+    ${factorCard({ title: "MTTR", factor: f.mttr, key: "mttr", dimension: "stability", meta,
+      value: f.mttr && (f.mttr.value_hours === null ? "No failures" : `${num(f.mttr.value_hours)}h`),
+      foot: f.mttr && `Across ${plural(f.mttr.base.failure_streaks, "failure streak", "failure streaks")}`, definition: DEFINITIONS.mttr })}
+    ${factorCard({ title: "Flaky builds", factor: f.flaky, key: "flaky", dimension: "stability", meta,
+      value: f.flaky && `${num(f.flaky.value_pct)}%`,
+      foot: f.flaky && `Across ${plural(f.flaky.base.evaluated_commits, "commit", "commits")}`, definition: DEFINITIONS.flaky })}
+    ${factorCard({ title: "Builds with warnings", factor: f.warnings, key: "warnings", dimension: "stability", meta,
+      value: f.warnings && `${num(f.warnings.value_pct)}%`,
+      foot: f.warnings && `Across ${plural(f.warnings.base.successful_builds, "successful build", "successful builds")}`, definition: DEFINITIONS.warnings })}
+  </div>
+  ${issuesPanel("Stability", s.issues)}
+  ${lowestPanel("Stability", s.lowest_scoring_profiles, meta, fmt, "completed_builds")}`;
+}
+
+let currentFlow = "push";
+
+function gridPanel(grid, meta) {
+  if (!grid) {
+    const s = (meta.skipped_checks || []).find(x => x.check === "maturity.step_grid");
+    return `<section class="panel"><div class="panel-head"><div><h2>Workflow step completeness</h2><p>Not shown: ${esc(s ? reasonText(s.reason) : "not available")}</p></div></div></section>`;
+  }
+  const view = grid.views[currentFlow];
+  const head = view.columns.map(c => `<th scope="col">${esc(profileName(c))}<span class="sc">${c.score === null ? "–" : c.score}</span></th>`).join("");
+  const body = view.rows.map(r => {
+    const cells = view.columns.map(c => {
+      const state = c.cells[r.category];
+      const label = { present: "In the workflow", missing: "Missing", not_set_up: "No builds in this flow" }[state];
+      return `<td><div class="cell ${state}" title="${esc(profileName(c))}${c.workflow ? " · " + esc(c.workflow) : ""} · ${esc(r.category)}: ${label}"></div></td>`;
+    }).join("");
+    return `<tr><th scope="row">${esc(stepCategory(r.category))} <span style="color:var(--ink-2);font-size:12px">${r.tier.replace(/_/g, " ")}</span></th>${cells}</tr>`;
+  }).join("");
+  const seg = Object.keys(FLOW_LABEL).map(k => `<button data-flow="${k}" aria-pressed="${k === currentFlow}">${FLOW_LABEL[k]}</button>`).join("");
+  return `<section class="panel" id="grid-panel"><div class="panel-head"><div><h2>Workflow step completeness</h2>
+    <p>The most active profiles' most-built workflow per flow; the number is the flow's completeness score</p></div></div>
+    <div class="grid-wrap"><div class="grid-toolbar"><div class="seg" role="group">${seg}</div></div>
+    <table class="matrix"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table>
+    <div class="legend"><span><i style="background:var(--ring)"></i>In the workflow</span><span><i style="background:var(--ring-track)"></i>Missing</span><span><i style="background:var(--cell-off)"></i>No builds in this flow</span></div>
+    </div></section>`;
+}
+
+function inactivePanel(ip, meta) {
+  if (!ip) {
+    const s = (meta.skipped_checks || []).find(x => x.check === "maturity.inactive_profiles");
+    return `<section class="panel"><div class="panel-head"><div><h2>Inactive profiles</h2><p>Not shown: ${esc(s ? reasonText(s.reason) : "not available")}</p></div></div></section>`;
+  }
+  const rows = ip.profiles.map(p => `<div class="list-row"><div class="l1">${esc(p.profile)}</div>
+    <div class="l2">${p.last_build_date ? `Last build ${fmtLongDate(p.last_build_date)}` : "Never built"}${p.organization_name ? " · " + esc(p.organization_name) : ""}</div></div>`).join("");
+  const more = ip.total > ip.profiles.length ? `<div class="more">and ${ip.total - ip.profiles.length} more</div>` : "";
+  return `<section class="panel"><div class="panel-head"><div><h2>${plural(ip.total, "inactive profile", "inactive profiles")}</h2>
+    <p>No build in the period, never built and oldest first</p></div></div><div>${rows}${more}</div></section>`;
+}
+
+function renderMaturity(run) {
+  const m = run.data.sections.maturity, meta = run.meta;
+  if (!m) return placeholder("maturity", meta);
+  const f = m.factors;
+  const fmt = fx => `Completeness ${num(fx.workflow_completeness)}% · Best practices ${num(fx.best_practices)}% · Automated ${num(fx.automated_builds)}%`;
+  return `<div class="top cols-3">
+    ${scoreCard("Maturity", m.score, DEFINITIONS.maturity)}
+    ${factorCard({ title: "Workflow completeness", factor: f.workflow_completeness, key: "workflow_completeness", dimension: "maturity", meta,
+      value: f.workflow_completeness && `${num(f.workflow_completeness.value_pct)}%`,
+      foot: f.workflow_completeness && `Across ${plural(f.workflow_completeness.base.evaluated_workflows, "workflow", "workflows")}`, definition: DEFINITIONS.workflow_completeness })}
+    ${factorCard({ title: "Best practices", factor: f.best_practices, key: "best_practices", dimension: "maturity", meta,
+      value: f.best_practices && `${num(f.best_practices.value_pct)}%`,
+      foot: f.best_practices && `Across ${plural(f.best_practices.base.evaluated_checks, "check", "checks")}`, definition: DEFINITIONS.best_practices })}
+    ${factorCard({ title: "Automated builds", factor: f.automated_builds, key: "automated_builds", dimension: "maturity", meta,
+      value: f.automated_builds && `${num(f.automated_builds.value_pct)}%`,
+      foot: f.automated_builds && `${f.automated_builds.base.automated_builds} of ${plural(f.automated_builds.base.finished_builds, "finished build", "finished builds")}`, definition: DEFINITIONS.automated_builds })}
+  </div>
+  ${issuesPanel("Maturity", m.issues)}
+  ${lowestPanel("Maturity", m.lowest_scoring_profiles, meta, fmt, "builds")}
+  ${gridPanel(m.step_grid, meta)}
+  ${inactivePanel(m.inactive_profiles, meta)}`;
+}
+
+function queuePanel(q, meta, queueFactor) {
+  if (!q) {
+    const s = (meta.skipped_checks || []).find(x => x.check === "duration.queue_calendar");
+    return `<section class="panel"><div class="panel-head"><div><h2>Queue wait</h2><p>Not shown: ${esc(s ? reasonText(s.reason) : "not available")}</p></div></div></section>`;
+  }
+  const label = { no_builds: "No builds", none: "No build waited over 3 min", low: "Under 10% waited over 3 min", high: "10% or more waited over 3 min" };
+  const cols = Math.min(31, q.days.length);
+  const squares = q.days.map(d => `<div class="sq ${d.state}" title="${fmtDate(d.date)}: ${label[d.state]}${d.builds ? ` (${d.waited_builds} of ${d.builds})` : ""}"></div>`).join("");
+  const legend = ["no_builds", "none", "low", "high"].map(k => `<span><i class="sq ${k}" style="aspect-ratio:auto"></i><b>${plural(q.counts[k], "day", "days")}</b>${label[k]}</span>`).join("");
+  const hint = q.capacity_hint ? `<div class="capacity">Most of the waiting was on the ${PLAN_LABEL[q.capacity_hint.machine_plan] || q.capacity_hint.machine_plan} plan: ${plural(q.capacity_hint.waited_builds, "build", "builds")}, ${num(q.capacity_hint.wait_minutes)} minutes in total.</div>` : "";
+  const headline = queueFactor ? `${num(queueFactor.value_pct)}% of builds waited more than 3 minutes` : "Queue wait per day";
+  return `<section class="panel"><div class="panel-head"><div><h2>Queue wait</h2><p>Each day of the period (UTC)</p></div></div>
+    <div class="queue"><h3>${headline}</h3><div class="squares" style="--cols:${cols}">${squares}</div>
+    <div class="sq-axis"><span>${fmtDate(q.days[0].date)}</span><span>${fmtDate(q.days[q.days.length - 1].date)}</span></div>
+    <div class="q-legend">${legend}</div>${hint}</div></section>`;
+}
+
+function renderDuration(run) {
+  const du = run.data.sections.duration, meta = run.meta;
+  if (!du) return placeholder("duration", meta);
+  const f = du.factors, card = du.p50_duration;
+  const fmt = fx => `P95 vs P50 ${num(fx.p95_vs_p50)}% · P50 trend ${num(fx.p50_trend)}% · Queue wait ${num(fx.queue_wait)}%`;
+  const p50Card = card ? `<div class="card has-tip" tabindex="0">${tip("P50 duration", DEFINITIONS.p50_duration)}
+      <div class="card-body"><div class="card-title">P50 duration</div><div><span class="card-value">${num(card.p50_minutes)}m</span><span class="of">P95 ${num(card.p95_minutes)}m</span></div></div>
+      <div class="card-foot">Across ${plural(card.builds, "build", "builds")}</div></div>` : "";
+  return `<div class="top cols-4">
+    ${scoreCard("Duration", du.score, DEFINITIONS.duration)}
+    ${factorCard({ title: "P95 vs P50 duration", factor: f.p95_vs_p50, key: "p95_vs_p50", dimension: "duration", meta,
+      value: f.p95_vs_p50 && `${num(f.p95_vs_p50.value_pct)}%`,
+      foot: f.p95_vs_p50 && `Across ${plural(f.p95_vs_p50.base.evaluated_combinations, "combination", "combinations")}`, definition: DEFINITIONS.p95_vs_p50 })}
+    ${p50Card}
+    ${factorCard({ title: "P50 duration trend", factor: f.p50_trend, key: "p50_trend", dimension: "duration", meta,
+      value: f.p50_trend && `${num(f.p50_trend.value_pct)}%`,
+      foot: f.p50_trend && `Across ${plural(f.p50_trend.base.compared_combinations, "combination", "combinations")}`, definition: DEFINITIONS.p50_trend })}
+    ${factorCard({ title: "Queue wait", factor: f.queue_wait, key: "queue_wait", dimension: "duration", meta,
+      value: f.queue_wait && `${num(f.queue_wait.value_pct)}%`,
+      foot: f.queue_wait && `${f.queue_wait.base.waited_builds} of ${plural(f.queue_wait.base.finished_builds, "finished build", "finished builds")}`, definition: DEFINITIONS.queue_wait })}
+  </div>
+  ${issuesPanel("Duration", du.issues)}
+  ${lowestPanel("Duration", du.lowest_scoring_profiles, meta, fmt, "builds")}
+  ${queuePanel(du.queue_calendar, meta, f.queue_wait)}`;
+}
+
+function signingCardPanel(card, meta) {
+  if (!card) {
+    const s = (meta.skipped_checks || []).find(x => x.check === "security.signing_identities_card");
+    return `<section class="panel"><div class="panel-head"><div><h2>Signing identities in use</h2><p>Not shown: ${esc(s ? reasonText(s.reason) : "not available")}</p></div></div></section>`;
+  }
+  const rows = card.identities.map(i => `<tr><td>${esc(i.name)}<span class="tag">${KIND_LABEL[i.kind] || i.kind}</span></td>
+    <td>${OWNER_LABEL[i.owner] || i.owner}</td><td>${fmtLongDate(i.expire_date)}</td>
+    <td class="num">${i.expired ? `<span style="color:var(--bad)">expired ${Math.abs(i.days_left)} d ago</span>` : `${i.days_left} d left`}</td>
+    <td>${i.auto_renew ? "Auto-renew" : "–"}</td><td class="num">${i.signings}</td></tr>`).join("");
+  const sub = card.identities_total
+    ? `${plural(card.identities_total, "identity", "identities")} used in the period expire within ${card.window_days} days${card.expired_total ? `, ${card.expired_total} already expired` : ""}`
+    : `No identity used in the period expires within ${card.window_days} days`;
+  return `<section class="panel"><div class="panel-head"><div><h2>Signing identities in use</h2><p>${sub}</p></div></div>
+    ${card.identities.length ? `<table><thead><tr><th>Identity</th><th>Owner</th><th>Expires</th><th class="num">Days</th><th>Renewal</th><th class="num">Signings</th></tr></thead><tbody>${rows}</tbody></table>` : ""}</section>`;
+}
+
+function securityGridPanel(grid, meta) {
+  if (!grid) {
+    const s = (meta.skipped_checks || []).find(x => x.check === "security.security_steps_grid");
+    return `<section class="panel"><div class="panel-head"><div><h2>Security steps</h2><p>Not shown: ${esc(s ? reasonText(s.reason) : "not available")}</p></div></div></section>`;
+  }
+  const head = grid.profiles.map(p => `<th scope="col">${esc(p.profile)}<span class="sc">${p.present} / ${grid.categories.length}</span></th>`).join("");
+  const body = grid.categories.map(c => `<tr><th scope="row">${CATEGORY_LABEL[c] || c}${c === "runtime_protection" ? ' <span style="color:var(--ink-2);font-size:12px">not scored</span>' : ""}</th>${
+    grid.profiles.map(p => `<td><div class="cell ${p.categories[c] ? "present" : "missing"}" title="${esc(p.profile)} · ${CATEGORY_LABEL[c] || c}: ${p.categories[c] ? "in a used workflow" : "missing"}"></div></td>`).join("")}</tr>`).join("");
+  return `<section class="panel"><div class="panel-head"><div><h2>Security steps</h2>
+    <p>The ${grid.profiles.length} most active of ${plural(grid.evaluated_profiles, "profile", "profiles")}; categories found in their used workflows</p></div></div>
+    <div class="grid-wrap"><table class="matrix"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table>
+    <div class="legend"><span><i style="background:var(--ring)"></i>In a used workflow</span><span><i style="background:var(--ring-track)"></i>Missing</span></div></div></section>`;
+}
+
+function renderSecurity(run) {
+  const se = run.data.sections.security, meta = run.meta;
+  if (!se) return placeholder("security", meta);
+  const f = se.factors;
+  const fmt = fx => `Signing ${num(fx.signing_identities)} · Secrets ${num(fx.secrets_management)} · Steps ${num(fx.security_steps)}`;
+  // Footers name only what each score is computed across, like the other tabs.
+  const signingFoot = f.signing_identities && `Across ${plural(f.signing_identities.base.identities, "identity", "identities")}`;
+  const secretsFoot = f.secrets_management && `Across ${plural(f.secrets_management.base.profiles, "profile", "profiles")}`;
+  const stepsFoot = f.security_steps && `Across ${plural(f.security_steps.base.profiles, "profile", "profiles")}`;
+  return `<div class="top cols-3">
+    ${scoreCard("Security", se.score, DEFINITIONS.security)}
+    ${factorCard({ title: "Signing identities", factor: f.signing_identities, key: "signing_identities", dimension: "security", meta,
+      value: f.signing_identities && num(f.signing_identities.value_pct), foot: signingFoot, definition: DEFINITIONS.signing_identities })}
+    ${factorCard({ title: "Secrets management", factor: f.secrets_management, key: "secrets_management", dimension: "security", meta,
+      value: f.secrets_management && num(f.secrets_management.value_pct), foot: secretsFoot, definition: DEFINITIONS.secrets_management })}
+    ${factorCard({ title: "Security steps", factor: f.security_steps, key: "security_steps", dimension: "security", meta,
+      value: f.security_steps && num(f.security_steps.value_pct), foot: stepsFoot, definition: DEFINITIONS.security_steps })}
+  </div>
+  ${issuesPanel("Security", se.issues)}
+  ${signingCardPanel(se.signing_identities, meta)}
+  ${lowestPanel("Security", se.lowest_scoring_profiles, meta, fmt, "builds")}
+  ${securityGridPanel(se.security_steps_grid, meta)}
+  <div class="footnote">Reads the current setup as of ${fmtDateTime(se.as_of)}. Secret values are never returned, only variable and input names.</div>`;
+}
+
+function keyFactText(kf) {
+  if (!kf) return "";
+  switch (kf.metric) {
+    case "success_rate": return kf.value_pct === null ? "Success rate not available" : `${num(kf.value_pct)}% success rate`;
+    case "automated_builds": return kf.value_pct === null ? "Automated builds not available"
+      : `${num(kf.value_pct)}% automated builds`;
+    case "p50_duration": return kf.value_minutes === null ? "Median build time not available"
+      : `${num(kf.value_minutes)}m median build`;
+    case "identities_expiring_in_use": return kf.count === null ? "Identity expiry not available"
+      : kf.count === 0 ? "No identity in use expires within 90 days"
+      : `${plural(kf.count, "identity", "identities")} in use expire within 90 days${kf.expired ? `, ${kf.expired} expired` : ""}`;
+    default: return kf.metric;
+  }
+}
+
+const SUGGESTION_TITLE = {
+  workflow_never_passes: "Fix workflow that never passes", branch_failing_over_24h: "Fix branch failing for over 24 hours",
+  low_success_rate: "Raise a low success rate", flaky_builds: "Fix flaky builds", slow_recovery: "Recover from failures faster",
+  warnings: "Resolve build warnings", workflow_missing_steps: "Add missing workflow steps",
+  profiles_without_pr_builds: "Build pull requests", profiles_without_automated_triggers: "Add automated triggers",
+  profiles_without_scheduled_builds: "Add scheduled builds", workflows_mostly_manual: "Automate manually started workflows",
+  builds_in_root_org: "Move builds to sub-organizations", scripts_not_from_git: "Keep scripts in Git",
+  versioning_not_automated: "Automate versioning", build_cache_not_used: "Use the build cache",
+  build_priorities_not_set: "Set build priorities", auto_cancel_disabled: "Turn on auto cancel",
+  build_status_disabled: "Show the build status badge", workflow_getting_slower: "Speed up workflows getting slower",
+  unpredictable_build_times: "Make build times predictable", builds_waited_over_3_min: "Cut queue waiting time",
+  expired_signing_identities: "Replace expired signing identities", expiring_signing_identities: "Renew expiring signing identities",
+  unused_signing_identities: "Remove unused signing identities", identities_uploaded_to_sub_org: "Share signing identities from the main organization",
+  secrets_in_plain_variables: "Move secrets out of plain variables", profiles_without_variable_groups: "Use variable groups",
+  profiles_missing_security_steps: "Add security scan steps", profiles_without_runtime_protection: "Add runtime protection",
+  workflow_missing_must_steps: "Add Git clone and Build steps", identity_shared_to_all_used_by_one: "Share identities only where they're used",
+  app_store_certificate_in_pr_builds: "Use development signing for PR builds", secrets_in_step_inputs: "Move secrets out of step inputs",
+};
+
+function overviewKeyFact(kf) {
+  if (!kf) return "";
+  switch (kf.metric) {
+    case "success_rate": return kf.value_pct === null ? "Success rate not available" : `Success rate ${num(kf.value_pct)}%`;
+    case "automated_builds": return kf.value_pct === null ? "Automated builds not available" : `Automated builds ${num(kf.value_pct)}%`;
+    case "p50_duration": return kf.value_minutes === null ? "P50 duration not available" : `P50 duration ${num(kf.value_minutes)} min`;
+    case "identities_expiring_in_use": return kf.count === null ? "Signing identities not available"
+      : kf.count === 0 ? "No signing identity in use expiring soon"
+      : `${kf.count} signing ${kf.count === 1 ? "identity" : "identities"} in use expiring soon${kf.expired ? ` (${kf.expired} expired)` : ""}`;
+    default: return keyFactText(kf);
+  }
+}
+
+function levelBar(ch) {
+  const lv = ch.levels, names = lv.map(l => l.level);
+  const idx = names.indexOf(ch.level);
+  return `<div class="levels">${lv.map((l, i) => {
+    const hi = i + 1 < lv.length ? lv[i + 1].min : 100;
+    const at = i === idx ? Math.max(0, Math.min(100, (ch.score - l.min) / Math.max(1, hi - l.min) * 100)) : null;
+    return `<div class="level ${i === idx ? "on" : ""}"><div class="track" style="background:var(--lvl-${i + 1})"></div>
+      ${at === null ? "" : `<span class="marker" style="left:${at}%" title="${ch.score}"></span>`}
+      <div class="name">${l.level[0].toUpperCase()}${l.level.slice(1)}</div></div>`;
+  }).join("")}</div>`;
+}
+
+// Whether the response holds the tab's own section, which the issues drawer reads.
+function hasTab(dimension) {
+  return Boolean(RUNS[dimension] && RUNS[dimension].data.sections[dimension]);
+}
+
+function renderOverview(run) {
+  const o = run.data.sections.overview, meta = run.meta;
+  if (!o) return placeholder("overview", meta);
+  const ch = o.ci_health;
+  const sub = `Calculated on ${fmtDateTime(run.data.calculated_at)} · Last ${o.period_days} days · ${plural(o.active_profiles, "active profile", "active profiles")}`;
+  const scoreRow = ch && ch.score !== null
+    ? `<div class="ov-score-row"><div class="ov-score">${ch.score}<span>/ 100</span></div>${levelBar(ch)}</div>`
+    : `<div class="ov-score-row"><div class="ov-score na">CI health not available: ${esc(reasonText("insufficient_dimensions"))}</div><div></div></div>`;
+  const rows = o.dimensions.map(d => {
+    const name = DIMENSION_LABEL[d.dimension];
+    if (d.score === null) {
+      return `<tr><td class="dim-name">${name}</td><td class="na" >Not available</td><td class="na">${esc(reasonText(d.reason))}</td><td></td></tr>`;
+    }
+    const count = plural(d.issue_count, "issue", "issues");
+    const issues = !d.issue_count ? `<span class="na">No issues</span>`
+      : hasTab(d.dimension) ? `<button class="linkish" data-goto="${name}">${count}</button>`
+      : `<span class="hint" tabindex="0" data-tip="Request the ${name} tab to see its issues">${count}</span>`;
+    return `<tr><td class="dim-name">${name}</td>
+      <td><div class="scorebar"><span class="bar"><i style="width:${d.score}%"></i></span><b>${d.score}</b></div></td>
+      <td>${esc(overviewKeyFact(d.key_fact))}</td><td>${issues}</td></tr>`;
+  }).join("");
+  const health = `<section class="ov-card"><div class="ov-head"><h2>CI health</h2><p>${esc(sub)}</p></div>
+    <div class="ov-body">${scoreRow}
+      <table class="ov-table"><colgroup><col style="width:16%"><col style="width:36%"><col><col style="width:13%"></colgroup>
+        <thead><tr><th>Dimension</th><th>Score</th><th>Key fact</th><th>Issues</th></tr></thead>
+        <tbody>${rows}</tbody></table></div></section>`;
+  const showActions = o.top_suggestions.some(sg => hasTab(sg.dimension));
+  const sgRows = o.top_suggestions.map(sg => {
+    const p = PRIORITY[sg.priority];
+    const who = sg.profiles_total
+      ? `${sg.profiles.map(x => esc(x.profile)).join(", ")}${sg.profiles_total > sg.profiles.length ? ` +${sg.profiles_total - sg.profiles.length} more` : ""}`
+      : "Organization-wide";
+    return `<tr><td><div class="t">${esc(SUGGESTION_TITLE[sg.issue_type] || sg.issue_type)}</div><div class="d">${DIMENSION_LABEL[sg.dimension]}</div></td>
+      <td><span class="prio"><span class="dot" style="background:${p.color}"></span>${p.label}</span></td>
+      <td>${who}</td>
+      ${showActions ? `<td class="act">${hasTab(sg.dimension) ? `<button class="more-btn" data-menu aria-haspopup="menu" aria-expanded="false" aria-label="Actions">···</button><div class="menu" role="menu" hidden><button role="menuitem" data-details="${sg.dimension}">View details</button></div>` : ""}</td>` : ""}</tr>`;
+  }).join("");
+  const suggestions = `<section class="ov-card"><div class="ov-head"><h2>Top suggestions</h2><p>What to change to raise your CI health score</p></div>
+    ${o.top_suggestions.length
+      ? `<table class="sg-table"><colgroup><col style="width:40%"><col style="width:14%"><col>${showActions ? `<col style="width:8%">` : ""}</colgroup>
+          <thead><tr><th>Suggestion</th><th>Priority</th><th>Affected profiles</th>${showActions ? `<th class="act">Actions</th>` : ""}</tr></thead><tbody>${sgRows}</tbody></table>`
+      : `<div class="panel-empty">Nothing found lowering CI health</div>`}</section>`;
+  return health + suggestions;
+}
+
+// Top suggestions actions menu: "View details" opens the related tab and its issues drawer.
+function closeMenus() {
+  document.querySelectorAll(".menu").forEach(m => { m.hidden = true; });
+  document.querySelectorAll("[data-menu]").forEach(b => b.setAttribute("aria-expanded", "false"));
+}
+document.addEventListener("click", e => {
+  const toggle = e.target.closest("[data-menu]");
+  if (toggle) {
+    const menu = toggle.nextElementSibling, wasOpen = !menu.hidden;
+    closeMenus();
+    if (!wasOpen) {
+      const r = toggle.getBoundingClientRect();
+      menu.hidden = false;
+      menu.style.top = `${r.bottom + 4}px`;
+      menu.style.left = `${Math.max(8, r.right - menu.offsetWidth)}px`;
+      toggle.setAttribute("aria-expanded", "true");
+      menu.querySelector("button").focus();
+    }
+    return;
+  }
+  const details = e.target.closest("[data-details]");
+  closeMenus();
+  if (details && hasTab(details.dataset.details)) {
+    selectTab(DIMENSION_LABEL[details.dataset.details]);
+    window.scrollTo(0, 0);
+    openDrawer(details.dataset.details);
+  }
+});
+window.addEventListener("scroll", closeMenus, { passive: true });
+window.addEventListener("resize", closeMenus);
+
+function placeholder(dimension, meta) {
+  const o = (meta.omitted_sections || []).find(x => x.section === dimension);
+  const tab = dimension === "overview" ? "Overview" : DIMENSION_LABEL[dimension] || dimension;
+  return `<div class="placeholder">${esc(tab)} isn't available: ${esc(o ? reasonText(o.reason) : "not returned")}</div>`;
+}
+
+function openDrawer(dimension) {
+  const run = RUNS[dimension];
+  const issues = run.data.sections[dimension].issues;
+  const limit = 20;
+  document.getElementById("drawer-title").textContent = plural(issues.length, "issue", "issues");
+  document.getElementById("drawer-sub").textContent = `Everything lowering the ${dimension} score, highest priority first`;
+  document.getElementById("drawer-body").innerHTML = issues.map(issue => {
+    const t = ISSUE_TYPES[issue.type] || { desc: "", lines: f => [withOrg(f), ""] };
+    const findings = issue.findings.map(f => {
+      const [l1, l2] = t.lines(f);
+      return `<div class="finding"><div class="f1">${esc(l1)}</div><div class="f2">${esc(l2)}</div></div>`;
+    }).join("");
+    const profiles = new Set(issue.findings.flatMap(f => [f, ...(f.profiles || []).filter(x => x && typeof x === "object")])
+      .filter(x => x.profile).map(x => `${x.organization_name || ""}\u0000${x.profile}`)).size;
+    const who = profiles ? plural(profiles, "profile", "profiles") : "Organization-wide";
+    const more = issue.findings_total > issue.findings.length ? `<div class="more">and ${issue.findings_total - issue.findings.length} more</div>` : "";
+    return `<div class="group"><div class="group-head">
+        <div class="t">${esc(issueTitle(issue))}</div>
+        <div class="d">${esc(t.desc)}</div>
+        <div class="m">${FACTOR_LABEL[issue.factor] || issue.factor} · ${who}</div>
+      </div>${findings}${more}</div>`;
+  }).join("");
+  setDrawer(true);
+}
+
+function setDrawer(open) {
+  document.getElementById("drawer").classList.toggle("open", open);
+  document.getElementById("overlay").classList.toggle("open", open);
+  document.getElementById("drawer").setAttribute("aria-hidden", String(!open));
+}
+
+const TABS = [["Overview", "overview"], ["Stability", "stability"], ["Maturity", "maturity"], ["Duration", "duration"], ["Security", "security"]];
+const RENDER = { overview: renderOverview, stability: renderStability, maturity: renderMaturity, duration: renderDuration, security: renderSecurity };
+
+const SCOPE_LABEL = {
+  workflow_completeness: "workflow completeness", best_practices: "best practices", step_grid: "the step grid",
+  inactive_profiles: "inactive profiles", secrets_management: "secrets management", security_steps: "security steps"
+};
+function joinWords(words) {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+function scopeBanner(run, key) {
+  const scope = run.meta.partial_scope || [];
+  if (!scope.length) return "";
+  const sections = [...new Set(scope.map(x => x.split(".")[0]))];
+  if (key === "overview") {
+    const names = sections.map(s => DIMENSION_LABEL[s]);
+    const others = Object.keys(DIMENSION_LABEL).filter(s => !sections.includes(s)).map(s => DIMENSION_LABEL[s]);
+    return `<div class="footnote">${joinWords(names)} ${names.length > 1 ? "cover" : "covers"} only your main organization's own profiles${others.length ? `; ${joinWords(others)} include sub-organization builds` : ""}.</div>`;
+  }
+  if (!sections.includes(key)) return "";
+  const parts = [...new Set(scope.filter(x => x.startsWith(key + ".")).map(x => SCOPE_LABEL[x.split(".")[1]]).filter(Boolean))];
+  const text = `${joinWords(parts)} ${parts.length > 1 ? "cover" : "covers"} only your main organization's own profiles, not those of sub-organizations.`;
+  return `<div class="footnote">${text.charAt(0).toUpperCase() + text.slice(1)}</div>`;
+}
+
+function selectTab(name) {
+  document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
+  const key = TABS.find(t => t[0] === name)[1];
+  const run = key && RUNS[key];
+  const content = document.getElementById("tab-content");
+  const banners = document.getElementById("banners");
+  if (!run) { content.innerHTML = `<div class="placeholder">${name} isn't included in this report.</div>`; return; }
+  const d = run.data.date_range;
+  document.getElementById("period").textContent =
+    `${fmtLongDate(d.start)} – ${fmtLongDate(d.end)} · calculated ${fmtDateTime(run.data.calculated_at)}`;
+  banners.innerHTML = "";
+  content.innerHTML = RENDER[key](run) + scopeBanner(run, key);
+}
+
+document.getElementById("tabs").innerHTML = TABS.map(([t, key]) =>
+  `<button class="tab" role="tab" data-tab="${t}" aria-selected="false" ${key && RUNS[key] ? "" : "disabled"}>${t}</button>`).join("");
+document.getElementById("tabs").addEventListener("click", e => { const tab = e.target.closest(".tab"); if (tab && !tab.disabled) selectTab(tab.dataset.tab); });
+document.getElementById("tab-content").addEventListener("click", e => {
+  const goto = e.target.closest("[data-goto]");
+  if (goto) { selectTab(goto.dataset.goto); window.scrollTo(0, 0); return; }
+  const drawerBtn = e.target.closest("[data-drawer]");
+  if (drawerBtn) { openDrawer(drawerBtn.dataset.drawer); return; }
+  const flowBtn = e.target.closest("[data-flow]");
+  if (flowBtn) { currentFlow = flowBtn.dataset.flow; document.getElementById("grid-panel").outerHTML = gridPanel(RUNS.maturity.data.sections.maturity.step_grid, RUNS.maturity.meta); }
+});
+document.getElementById("overlay").addEventListener("click", () => setDrawer(false));
+document.getElementById("close").addEventListener("click", () => setDrawer(false));
+document.addEventListener("keydown", e => { if (e.key === "Escape") { setDrawer(false); closeMenus(); } });
+// success: false shows the error message in place of the report.
+const FAILED = Object.values(RUNS).find(r => r && r.success === false);
+if (FAILED) {
+  document.getElementById("tabs").remove();
+  document.getElementById("tab-content").innerHTML = `<div class="error-panel" role="alert"><h2>Build insights couldn't be calculated</h2>` +
+    `<p>${esc((FAILED.error && FAILED.error.message) || "The tool returned an error without a message.")}</p></div>`;
+} else {
+  selectTab(TABS.find(([, key]) => key && RUNS[key])[0]);
+}
+</script>
+</body>
+</html>
