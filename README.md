@@ -43,7 +43,7 @@ Appcircle's official plugin for AI coding assistants. It connects your coding ag
 | Skill | Purpose |
 |-------|---------|
 | `appcircle:appcircle-assistant` | Answers Appcircle questions from official docs, product, and blog sources |
-| `appcircle:build-insights-report` | Renders a visual Build Insights Report from the `get_build_insights_report` MCP tool |
+| `appcircle:build-insights-report` | Renders a visual Build Insights Report from the `get_build_insights` MCP tool, falling back to `get_build_insights_report` on servers without it |
 
 Your agent invokes a skill automatically when your question matches its purpose, or you can call it directly:
 
